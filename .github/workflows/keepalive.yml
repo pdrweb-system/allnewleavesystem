@@ -1,12 +1,13 @@
 # กันโปรเจกต์ Supabase แพ็กเกจ Free ถูก pause เมื่อไม่มีการใช้งาน 7 วัน (เช่น ช่วงปิดเทอม)
-# เรียก RPC keepalive และอ่านตาราง login_page (ค่าสาธารณะ ไม่แก้ข้อมูลใด ๆ) ทุกวัน ถ้าย้ายไปแพ็กเกจ Pro ลบไฟล์นี้ได้
-# ทุกวันเพราะ GitHub เลื่อน/ข้าม schedule ได้ และรอบที่ล้มรอบเดียวไม่ควรทำให้โปรเจกต์หลับ
+# เรียก RPC keepalive และอ่านตาราง login_page (ค่าสาธารณะ ไม่แก้ข้อมูลใด ๆ) วันละ 4 รอบ ถ้าย้ายไปแพ็กเกจ Pro ลบไฟล์นี้ได้
+# Supabase นับ "การใช้งานฐานข้อมูลหลายครั้งต่อวันตลอดสัปดาห์" (docs: free-project-pausing) — ปลุกสัปดาห์ละ 2 ครั้งไม่พอ
+# (โปรเจกต์ถูกพัก 13 ธ.ค. ทั้งที่ปลุกสำเร็จ 10 ธ.ค.) และ GitHub เลื่อน/ข้าม schedule ได้
 # หมายเหตุ: GitHub รัน schedule เฉพาะบน branch หลัก (default branch) ของ repo เท่านั้น
 name: keep-alive
 
 on:
   schedule:
-    - cron: '23 1 * * *' # ทุกวัน 08:23 น. เวลาไทย (GitHub อาจรันช้ากว่านี้หลายชั่วโมง)
+    - cron: '23 1,7,13,19 * * *' # วันละ 4 รอบ (08:23 14:23 20:23 02:23 น. เวลาไทย; GitHub อาจรันช้ากว่านี้)
   workflow_dispatch:
 
 permissions:
@@ -32,6 +33,8 @@ jobs:
           rpc="$(call -X POST "${url}/rest/v1/rpc/keepalive" -H "apikey: ${key}" -H 'Content-Type: application/json' -d '{}')"
           # อ่านตารางจริงหนึ่งแถว เพื่อให้มีการใช้งานฐานข้อมูลที่ Supabase นับเป็นกิจกรรมแน่นอน
           table="$(call "${url}/rest/v1/login_page?select=id&limit=1" -H "apikey: ${key}")"
+          sleep 20
+          call "${url}/rest/v1/login_page?select=title&limit=1" -H "apikey: ${key}" >/dev/null
           echo "keepalive RPC HTTP ${rpc} · table read HTTP ${table}"
           if [ "${rpc}" != 200 ] || [ "${table}" != 200 ]; then
             echo "::error::ปลุก Supabase ไม่สำเร็จ (RPC ${rpc}, table ${table}) — ถ้าเป็น 526/540/5xx โปรเจกต์อาจถูกพักอยู่ ให้กด Restore ใน Supabase Dashboard"
