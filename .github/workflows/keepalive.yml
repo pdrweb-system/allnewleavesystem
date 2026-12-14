@@ -1,11 +1,12 @@
 # กันโปรเจกต์ Supabase แพ็กเกจ Free ถูก pause เมื่อไม่มีการใช้งาน 7 วัน (เช่น ช่วงปิดเทอม)
-# เรียก RPC keepalive (ไม่แตะข้อมูลใด ๆ) สัปดาห์ละ 2 ครั้ง ถ้าย้ายไปแพ็กเกจ Pro ลบไฟล์นี้ได้
+# เรียก RPC keepalive และอ่านตาราง login_page (ค่าสาธารณะ ไม่แก้ข้อมูลใด ๆ) ทุกวัน ถ้าย้ายไปแพ็กเกจ Pro ลบไฟล์นี้ได้
+# ทุกวันเพราะ GitHub เลื่อน/ข้าม schedule ได้ และรอบที่ล้มรอบเดียวไม่ควรทำให้โปรเจกต์หลับ
 # หมายเหตุ: GitHub รัน schedule เฉพาะบน branch หลัก (default branch) ของ repo เท่านั้น
 name: keep-alive
 
 on:
   schedule:
-    - cron: '23 1 * * 1,4' # จันทร์และพฤหัสบดี 08:23 น. เวลาไทย
+    - cron: '23 1 * * *' # ทุกวัน 08:23 น. เวลาไทย (GitHub อาจรันช้ากว่านี้หลายชั่วโมง)
   workflow_dispatch:
 
 permissions:
@@ -27,10 +28,15 @@ jobs:
           url="$(printf '%s' "$config" | sed -n "s/^export const SUPABASE_URL = '\(.*\)';$/\1/p")"
           key="$(printf '%s' "$config" | sed -n "s/^export const SUPABASE_KEY = '\(.*\)';$/\1/p")"
           # ลองซ้ำราว 6 นาทีทุกกรณี รวม DNS ของเครื่อง GitHub ที่บางครั้งหาโฮสต์ไม่เจอชั่วคราว
-          code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 20 --retry 6 --retry-delay 60 --retry-all-errors \
-            -X POST "${url}/rest/v1/rpc/keepalive" -H "apikey: ${key}" -H 'Content-Type: application/json' -d '{}')"
-          echo "keepalive HTTP ${code}"
-          test "${code}" = 200
+          call() { curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 20 --retry 6 --retry-delay 60 --retry-all-errors "$@" || true; }
+          rpc="$(call -X POST "${url}/rest/v1/rpc/keepalive" -H "apikey: ${key}" -H 'Content-Type: application/json' -d '{}')"
+          # อ่านตารางจริงหนึ่งแถว เพื่อให้มีการใช้งานฐานข้อมูลที่ Supabase นับเป็นกิจกรรมแน่นอน
+          table="$(call "${url}/rest/v1/login_page?select=id&limit=1" -H "apikey: ${key}")"
+          echo "keepalive RPC HTTP ${rpc} · table read HTTP ${table}"
+          if [ "${rpc}" != 200 ] || [ "${table}" != 200 ]; then
+            echo "::error::ปลุก Supabase ไม่สำเร็จ (RPC ${rpc}, table ${table}) — ถ้าเป็น 526/540/5xx โปรเจกต์อาจถูกพักอยู่ ให้กด Restore ใน Supabase Dashboard"
+            exit 1
+          fi
 
       - name: Keep this schedule enabled
         if: ${{ !cancelled() }}
